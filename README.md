@@ -27,6 +27,21 @@ Note: official OpenWrt SNAPSHOT has no AIC8800 Wi-Fi driver package, so
 onboard Wi-Fi is not expected in the OpenWrt image unless a driver is added
 later. Ethernet is the primary interface.
 
+## Network defaults
+
+First boot (`files/etc/uci-defaults/99-cubie-network`) configures:
+
+- **WAN `eth1`** — DHCP client. Plug it into the main Xiaomi router's LAN;
+  it gets a `192.168.10.x` lease and the board is reachable from the
+  Xiaomi network.
+- **LAN `br-lan` (`eth0`)** — `192.168.1.1/24` for direct access.
+- **SSH (22) and LuCI (80/443) allowed from the WAN side**, so the board
+  can be managed from the Xiaomi network.
+
+> Warning: because management is open on the WAN side, do not plug `eth1`
+> straight into an untrusted network or the open internet without removing
+> the `Allow-SSH-from-WAN` / `Allow-LuCI-from-WAN` firewall rules first.
+
 ## License
 
 OpenWrt, U-Boot and TF-A retain their respective licenses.
