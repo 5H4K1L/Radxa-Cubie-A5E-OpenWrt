@@ -7,6 +7,7 @@ on:
       - '.github/workflows/build.yml'
       - 'configs/cubie-a5e.config'
       - 'patches/uboot/**'
+      - 'files/**'
 
 permissions:
   contents: write
@@ -74,6 +75,18 @@ jobs:
             grep -qx "$v" .config && echo "OK $v" || { echo "MISSING $v"; exit 1; }
           done
 
+      - name: Install first-boot network defaults (Xiaomi LAN access)
+        run: |
+          # files/etc/uci-defaults/99-cubie-network: WAN eth1 = DHCP client
+          # (lease from the Xiaomi router, 192.168.10.x), LAN br-lan/eth0 =
+          # 192.168.1.1/24, SSH+LuCI allowed from the wan side so the board
+          # is manageable from the Xiaomi network.
+          mkdir -p openwrt/files
+          cp -a files/. openwrt/files/
+          chmod +x openwrt/files/etc/uci-defaults/99-cubie-network
+          sh -n openwrt/files/etc/uci-defaults/99-cubie-network
+          find openwrt/files -type f
+
       - name: Download sources
         run: |
           cd openwrt
@@ -114,6 +127,7 @@ jobs:
             echo "- Base: official OpenWrt SNAPSHOT main @ $OPENWRT_COMMIT"
             echo "- U-Boot: 1GB DRAM timing injected via uboot-sunxi patch (TPR verified in built .config)"
             echo "- Packages: LuCI, Tailscale + kmod-tun + ca-bundle baked in"
+            echo "- Network: WAN eth1 DHCP client (Xiaomi LAN 192.168.10.x), LAN br-lan 192.168.1.1, SSH+LuCI allowed from WAN side"
             echo "- Note: official OpenWrt has no AIC8800 Wi-Fi driver — onboard Wi-Fi not expected, use Ethernet"
             ls -1
           } >> "$GITHUB_STEP_SUMMARY"
@@ -134,6 +148,7 @@ jobs:
           - Base: official OpenWrt main @ $OPENWRT_COMMIT, sunxi/cortexa53, radxa_cubie-a5e
           - Custom U-Boot with 1GB DRAM timing (TPR6=0x3a000000 TPR10=0x882f3333 TPR11=0xe6e6e2e3 TPR12=0x38383031), from 5H4K1L/Radxa-Cubie-A5E-ImmortalWrt — do not use on 2GB/4GB variants
           - LuCI, Tailscale + kmod-tun + ca-bundle baked in
+          - Network defaults: WAN eth1 is a DHCP client (plug into the Xiaomi router LAN, gets a 192.168.10.x lease); LAN br-lan (eth0) is 192.168.1.1/24; SSH and LuCI are allowed from the WAN side for management from the Xiaomi network — do not expose eth1 to the open internet
           - Note: official OpenWrt has no AIC8800 Wi-Fi driver, so onboard Wi-Fi is not expected; use Ethernet
           - Flash the sdcard image to microSD. Untested on hardware until boot test.
           EOF
