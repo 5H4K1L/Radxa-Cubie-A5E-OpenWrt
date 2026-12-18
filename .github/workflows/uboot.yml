@@ -20,13 +20,30 @@ jobs:
             device-tree-compiler python3-pyelftools swig libgnutls28-dev \
             uuid-dev libncurses-dev bc
 
-      - name: Build TF-A BL31 (A523)
+      - name: Build TF-A BL31 (A523, OpenWrt package method)
         run: |
-          git clone --depth 1 https://git.trustedfirmware.org/TF-A/trusted-firmware-a.git tf-a
+          # Upstream TF-A has no A523 platform. OpenWrt SNAPSHOT
+          # package/boot/arm-trusted-firmware-sunxi adds it: TF-A v2.14
+          # plus patches 0001-0008, PLAT=sun55i_a523. Mirror that here.
+          TFA_VERSION=2.14
+          TFA_HASH=14fb6101f2ef424ec84c0296c3cbdeb7f79b22f5fbb46529bea0e362d0fab0d5
+          curl -fsSL -o tf-a.tar.gz \
+            "https://codeload.github.com/TrustedFirmware-A/trusted-firmware-a/tar.gz/v${TFA_VERSION}"
+          echo "${TFA_HASH}  tf-a.tar.gz" | sha256sum -c -
+          tar xzf tf-a.tar.gz
+          mv "trusted-firmware-a-${TFA_VERSION}" tf-a
+          git clone --depth 1 --filter=blob:none --sparse \
+            https://github.com/openwrt/openwrt.git openwrt-src
+          git -C openwrt-src sparse-checkout set \
+            package/boot/arm-trusted-firmware-sunxi
           cd tf-a
-          echo "Allwinner platforms:"; ls plat/allwinner/
-          PLAT=$(ls plat/allwinner/ | grep -i a523 | head -1)
-          test -n "$PLAT" || { echo "No A523 TF-A platform found"; exit 1; }
+          for p in ../openwrt-src/package/boot/arm-trusted-firmware-sunxi/patches/*.patch; do
+            echo "Applying $(basename "$p")"
+            patch -p1 < "$p"
+          done
+          ls plat/allwinner/
+          test -d plat/allwinner/sun55i_a523
+          PLAT=sun55i_a523
           echo "PLAT=$PLAT" >> "$GITHUB_ENV"
           make CROSS_COMPILE=aarch64-linux-gnu- PLAT=$PLAT DEBUG=0 bl31 -j$(nproc)
           ls -l build/$PLAT/release/bl31.bin
