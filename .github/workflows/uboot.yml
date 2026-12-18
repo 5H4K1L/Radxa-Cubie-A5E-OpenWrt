@@ -1,0 +1,81 @@
+name: U-Boot (Cubie A5E 1GB DRAM)
+
+on:
+  push:
+    paths:
+      - '.github/workflows/uboot.yml'
+      - 'patches/uboot/**'
+  workflow_dispatch:
+
+jobs:
+  uboot:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-aarch64-linux-gnu bison flex libssl-dev \
+            device-tree-compiler python3-pyelftools swig libgnutls28-dev \
+            uuid-dev libncurses-dev bc
+
+      - name: Build TF-A BL31 (A523)
+        run: |
+          git clone --depth 1 https://git.trustedfirmware.org/TF-A/trusted-firmware-a.git tf-a
+          cd tf-a
+          echo "Allwinner platforms:"; ls plat/allwinner/
+          PLAT=$(ls plat/allwinner/ | grep -i a523 | head -1)
+          test -n "$PLAT" || { echo "No A523 TF-A platform found"; exit 1; }
+          echo "PLAT=$PLAT" >> "$GITHUB_ENV"
+          make CROSS_COMPILE=aarch64-linux-gnu- PLAT=$PLAT DEBUG=0 bl31 -j$(nproc)
+          ls -l build/$PLAT/release/bl31.bin
+          echo "BL31=$PWD/build/$PLAT/release/bl31.bin" >> "$GITHUB_ENV"
+
+      - name: Clone U-Boot (version matching OpenWrt SNAPSHOT package)
+        run: |
+          # OpenWrt SNAPSHOT uboot-sunxi PKG_VERSION was 2026.10 when checked
+          git clone --depth 1 --branch v2026.10 https://github.com/u-boot/u-boot.git u-boot \
+            || git clone --depth 1 https://github.com/u-boot/u-boot.git u-boot
+          cd u-boot && git log -1 --oneline
+
+      - name: Apply 1GB DRAM timing patch (from 5H4K1L/Radxa-Cubie-A5E-ImmortalWrt)
+        run: |
+          cd u-boot
+          grep -E 'TPR(6|10|11|12)' configs/radxa-cubie-a5e_defconfig || true
+          git apply --verbose ../patches/uboot/010-06-configs-radxa-cubie-a5e-use-1gb-dram.patch
+          grep -E 'TPR(6|10|11|12)' configs/radxa-cubie-a5e_defconfig
+
+      - name: Configure and verify DRAM timing in .config
+        run: |
+          cd u-boot
+          make CROSS_COMPILE=aarch64-linux-gnu- radxa-cubie-a5e_defconfig
+          for v in 'CONFIG_DRAM_SUNXI_TPR6=0x3a000000' \
+                   'CONFIG_DRAM_SUNXI_TPR10=0x882f3333' \
+                   'CONFIG_DRAM_SUNXI_TPR11=0xe6e6e2e3' \
+                   'CONFIG_DRAM_SUNXI_TPR12=0x38383031'; do
+            grep -qx "$v" .config && echo "OK $v" || { echo "MISSING $v"; exit 1; }
+          done
+
+      - name: Build U-Boot
+        run: |
+          cd u-boot
+          make CROSS_COMPILE=aarch64-linux-gnu- BL31=$BL31 SCP=/dev/null -j$(nproc)
+          ls -l u-boot-sunxi-with-spl.bin
+          sha256sum u-boot-sunxi-with-spl.bin | tee ../uboot-sha256.txt
+          cp .config ../uboot.config
+          cp u-boot-sunxi-with-spl.bin ../
+          {
+            echo "## U-Boot milestone"
+            echo "- TF-A PLAT: $PLAT"
+            echo "- DRAM: TPR6=0x3a000000 TPR10=0x882f3333 TPR11=0xe6e6e2e3 TPR12=0x38383031 (verified in .config)"
+            echo "- sha256: $(cut -d' ' -f1 ../uboot-sha256.txt)"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: uboot-cubie-a5e-1gb
+          path: |
+            u-boot-sunxi-with-spl.bin
+            uboot.config
+            uboot-sha256.txt
