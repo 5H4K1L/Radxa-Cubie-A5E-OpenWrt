@@ -68,11 +68,21 @@ jobs:
           make defconfig
           # Assert the seed survived defconfig (packages exist in feeds)
           for v in 'CONFIG_TARGET_sunxi_cortexa53_DEVICE_radxa_cubie-a5e=y' \
+                   'CONFIG_TARGET_ROOTFS_EXT4FS=y' \
                    'CONFIG_PACKAGE_luci=y' \
                    'CONFIG_PACKAGE_tailscale=y' \
                    'CONFIG_PACKAGE_kmod-tun=y' \
                    'CONFIG_PACKAGE_ca-bundle=y'; do
             grep -qx "$v" .config && echo "OK $v" || { echo "MISSING $v"; exit 1; }
+          done
+          # ext4 sdcard only: squashfs/initramfs must stay off after defconfig
+          for v in 'CONFIG_TARGET_ROOTFS_SQUASHFS' \
+                   'CONFIG_TARGET_ROOTFS_INITRAMFS'; do
+            if grep -qx "$v=y" .config; then
+              echo "UNEXPECTED $v=y (ext4-only build)"; exit 1
+            else
+              echo "OK $v off"
+            fi
           done
 
       - name: Install first-boot network defaults (Xiaomi LAN access)
@@ -120,12 +130,17 @@ jobs:
           cp openwrt/bin/targets/sunxi/cortexa53/*radxa_cubie-a5e* out/ 2>/dev/null || true
           cp openwrt/bin/targets/sunxi/cortexa53/*.manifest out/ 2>/dev/null || true
           cp openwrt/bin/targets/sunxi/cortexa53/config.buildinfo out/ 2>/dev/null || true
-          ls out/*sdcard.img* >/dev/null
+          ls out/*ext4-sdcard.img* >/dev/null
+          # ext4-only build: no squashfs/initramfs artifacts expected
+          if ls out/ | grep -qiE 'squashfs|initramfs'; then
+            echo "Unexpected squashfs/initramfs artifact:"; ls out/; exit 1
+          fi
           cd out && sha256sum * | tee sha256sums.txt
           {
             echo "## OpenWrt image (Cubie A5E 1GB)"
             echo "- Base: official OpenWrt SNAPSHOT main @ $OPENWRT_COMMIT"
             echo "- U-Boot: 1GB DRAM timing injected via uboot-sunxi patch (TPR verified in built .config)"
+            echo "- Image: ext4 sdcard only (no squashfs/initramfs)"
             echo "- Packages: LuCI, Tailscale + kmod-tun + ca-bundle baked in"
             echo "- Network: WAN eth1 DHCP client (Xiaomi LAN 192.168.10.x), LAN br-lan 192.168.1.1, SSH+LuCI allowed from WAN side"
             echo "- Note: official OpenWrt has no AIC8800 Wi-Fi driver — onboard Wi-Fi not expected, use Ethernet"
@@ -150,7 +165,7 @@ jobs:
           - LuCI, Tailscale + kmod-tun + ca-bundle baked in
           - Network defaults: WAN eth1 is a DHCP client (plug into the Xiaomi router LAN, gets a 192.168.10.x lease); LAN br-lan (eth0) is 192.168.1.1/24; SSH and LuCI are allowed from the WAN side for management from the Xiaomi network — do not expose eth1 to the open internet
           - Note: official OpenWrt has no AIC8800 Wi-Fi driver, so onboard Wi-Fi is not expected; use Ethernet
-          - Flash the sdcard image to microSD. Untested on hardware until boot test.
+          - Flash the ext4 sdcard image to microSD (ext4 only, no squashfs/initramfs). Untested on hardware until boot test.
           EOF
           gh release create "$tag" out/* \
             --title "OpenWrt SNAPSHOT for Cubie A5E (1GB) — $tag" \
