@@ -1,0 +1,8 @@
+#!/bin/sh
+# Activate the baked-in Vantage theme on first boot (config restore may
+# override this with the saved setting, which is also Vantage).
+if [ -d /www/luci-static/vantage ]; then
+	uci -q set luci.main.mediaurlbase='/luci-static/vantage'
+	uci -q commit luci
+fi
+exit 0
