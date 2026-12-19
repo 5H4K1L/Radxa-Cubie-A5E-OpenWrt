@@ -137,7 +137,9 @@ jobs:
           # is manageable from the Xiaomi network.
           mkdir -p openwrt/files
           cp -a files/. openwrt/files/
-          chmod +x openwrt/files/etc/uci-defaults/99-cubie-network openwrt/files/etc/uci-defaults/98-vantage-theme
+          chmod +x openwrt/files/etc/uci-defaults/99-cubie-network openwrt/files/etc/uci-defaults/98-vantage-theme openwrt/files/etc/uci-defaults/97-tailscale-zone openwrt/files/etc/uci-defaults/96-vantage-feed
+          sh -n openwrt/files/etc/uci-defaults/96-vantage-feed
+          sh -n openwrt/files/etc/uci-defaults/97-tailscale-zone
           sh -n openwrt/files/etc/uci-defaults/98-vantage-theme
           sh -n openwrt/files/etc/uci-defaults/99-cubie-network
           find openwrt/files -type f
