@@ -1,0 +1,23 @@
+#!/bin/sh
+# First-boot Tailscale firewall zone for Radxa Cubie A5E.
+#
+# Bind the zone directly to the tailscale0 device. Do NOT create a
+# netifd-managed network.tailscale interface (proto none): netifd owning
+# tailscale0 can flush the IP/routes tailscaled installs on network
+# reload, leaving the node "online" but SSH/LuCI unreachable.
+# No personal config here; tailscale up + SSH keys stay manual.
+
+uci -q delete network.tailscale
+uci -q commit network
+
+uci -q set firewall.tailscale=zone
+uci -q set firewall.tailscale.name='tailscale'
+uci -q set firewall.tailscale.input='ACCEPT'
+uci -q set firewall.tailscale.output='ACCEPT'
+uci -q set firewall.tailscale.forward='REJECT'
+uci -q delete firewall.tailscale.network
+uci -q delete firewall.tailscale.device
+uci -q add_list firewall.tailscale.device='tailscale0'
+uci -q commit firewall
+
+exit 0
