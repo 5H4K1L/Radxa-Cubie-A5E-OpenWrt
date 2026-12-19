@@ -62,17 +62,61 @@ jobs:
       - name: Feeds and config
         run: |
           cd openwrt
+          # Vantage theme/app (anothaDev/luci-theme-vantage, GPL-3.0) as an
+          # extra feed, pinned to a known commit, so it is built into the
+          # image at build time instead of installed after flashing.
+          echo 'src-git vantage https://github.com/anothaDev/luci-theme-vantage.git^396fd5f48be7edf091b616e8d5be644e7a62d029' >> feeds.conf.default
           ./scripts/feeds update -a
           ./scripts/feeds install -a
+          # Vantage packages must be visible to the build system
+          ls package/feeds/vantage/luci-theme-vantage/Makefile
+          ls package/feeds/vantage/luci-app-vantage/Makefile
           cp ../configs/cubie-a5e.config .config
           make defconfig
           # Assert the seed survived defconfig (packages exist in feeds)
           for v in 'CONFIG_TARGET_sunxi_cortexa53_DEVICE_radxa_cubie-a5e=y' \
                    'CONFIG_TARGET_ROOTFS_EXT4FS=y' \
+                   'CONFIG_TARGET_ROOTFS_PARTSIZE=512' \
                    'CONFIG_PACKAGE_luci=y' \
+                   'CONFIG_PACKAGE_luci-theme-vantage=y' \
+                   'CONFIG_PACKAGE_luci-app-vantage=y' \
+                   'CONFIG_PACKAGE_luci-app-firewall=y' \
+                   'CONFIG_PACKAGE_luci-app-package-manager=y' \
+                   'CONFIG_PACKAGE_luci-app-statistics=y' \
+                   'CONFIG_PACKAGE_luci-app-ttyd=y' \
+                   'CONFIG_PACKAGE_dnsmasq=y' \
+                   'CONFIG_PACKAGE_firewall4=y' \
+                   'CONFIG_PACKAGE_ppp-mod-pppoe=y' \
                    'CONFIG_PACKAGE_tailscale=y' \
                    'CONFIG_PACKAGE_kmod-tun=y' \
-                   'CONFIG_PACKAGE_ca-bundle=y'; do
+                   'CONFIG_PACKAGE_ca-bundle=y' \
+                   'CONFIG_PACKAGE_adguardhome=y' \
+                   'CONFIG_PACKAGE_cloudflared=y' \
+                   'CONFIG_PACKAGE_luci-app-cloudflared=y' \
+                   'CONFIG_PACKAGE_luci-app-sqm=y' \
+                   'CONFIG_PACKAGE_kmod-sched-cake=y' \
+                   'CONFIG_PACKAGE_kmod-ifb=y' \
+                   'CONFIG_PACKAGE_tcpdump=y' \
+                   'CONFIG_PACKAGE_iperf3=y' \
+                   'CONFIG_PACKAGE_speedtest-go=y' \
+                   'CONFIG_PACKAGE_ethtool=y' \
+                   'CONFIG_PACKAGE_curl=y' \
+                   'CONFIG_PACKAGE_wget-ssl=y' \
+                   'CONFIG_PACKAGE_rsync=y' \
+                   'CONFIG_PACKAGE_openssh-sftp-server=y' \
+                   'CONFIG_PACKAGE_nano=y' \
+                   'CONFIG_PACKAGE_htop=y' \
+                   'CONFIG_PACKAGE_btop=y' \
+                   'CONFIG_PACKAGE_openssl-util=y' \
+                   'CONFIG_PACKAGE_usbutils=y' \
+                   'CONFIG_PACKAGE_collectd=y' \
+                   'CONFIG_PACKAGE_collectd-mod-rrdtool=y' \
+                   'CONFIG_PACKAGE_rrdtool1=y' \
+                   'CONFIG_PACKAGE_block-mount=y' \
+                   'CONFIG_PACKAGE_e2fsprogs=y' \
+                   'CONFIG_PACKAGE_resize2fs=y' \
+                   'CONFIG_PACKAGE_parted=y' \
+                   'CONFIG_PACKAGE_losetup=y'; do
             grep -qx "$v" .config && echo "OK $v" || { echo "MISSING $v"; exit 1; }
           done
           # ext4 sdcard only: squashfs/initramfs must stay off after defconfig
@@ -93,7 +137,8 @@ jobs:
           # is manageable from the Xiaomi network.
           mkdir -p openwrt/files
           cp -a files/. openwrt/files/
-          chmod +x openwrt/files/etc/uci-defaults/99-cubie-network
+          chmod +x openwrt/files/etc/uci-defaults/99-cubie-network openwrt/files/etc/uci-defaults/98-vantage-theme
+          sh -n openwrt/files/etc/uci-defaults/98-vantage-theme
           sh -n openwrt/files/etc/uci-defaults/99-cubie-network
           find openwrt/files -type f
 
@@ -131,6 +176,17 @@ jobs:
           cp openwrt/bin/targets/sunxi/cortexa53/*.manifest out/ 2>/dev/null || true
           cp openwrt/bin/targets/sunxi/cortexa53/config.buildinfo out/ 2>/dev/null || true
           ls out/*ext4-sdcard.img* >/dev/null
+          # Manifest must contain the all-in-one package set
+          manifest=$(ls out/*.manifest | head -1)
+          for pkg in luci-theme-vantage luci-app-vantage adguardhome tailscale \
+                     cloudflared luci-app-cloudflared luci-app-sqm sqm-scripts \
+                     kmod-sched-cake kmod-ifb tcpdump iperf3 speedtest-go \
+                     ethtool wget-ssl openssh-sftp-server luci-app-statistics \
+                     luci-app-ttyd nano htop btop openssl-util usbutils \
+                     collectd rrdtool1 block-mount e2fsprogs resize2fs \
+                     parted losetup dnsmasq firewall4 ppp-mod-pppoe; do
+            grep -q "^$pkg -" "$manifest" && echo "OK manifest $pkg" || { echo "MISSING manifest $pkg"; exit 1; }
+          done
           # ext4-only build: no squashfs/initramfs artifacts expected
           if ls out/ | grep -qiE 'squashfs|initramfs'; then
             echo "Unexpected squashfs/initramfs artifact:"; ls out/; exit 1
@@ -141,7 +197,7 @@ jobs:
             echo "- Base: official OpenWrt SNAPSHOT main @ $OPENWRT_COMMIT"
             echo "- U-Boot: 1GB DRAM timing injected via uboot-sunxi patch (TPR verified in built .config)"
             echo "- Image: ext4 sdcard only (no squashfs/initramfs)"
-            echo "- Packages: LuCI, Tailscale + kmod-tun + ca-bundle baked in"
+            echo "- Packages: all-in-one (LuCI+Vantage, Tailscale, AdGuard Home, cloudflared, SQM/cake, tools, monitoring, storage) baked in"
             echo "- Network: WAN eth1 DHCP client (Xiaomi LAN 192.168.10.x), LAN br-lan 192.168.1.1, SSH+LuCI allowed from WAN side"
             echo "- Note: official OpenWrt has no AIC8800 Wi-Fi driver — onboard Wi-Fi not expected, use Ethernet"
             ls -1
@@ -162,7 +218,7 @@ jobs:
 
           - Base: official OpenWrt main @ $OPENWRT_COMMIT, sunxi/cortexa53, radxa_cubie-a5e
           - Custom U-Boot with 1GB DRAM timing (TPR6=0x3a000000 TPR10=0x882f3333 TPR11=0xe6e6e2e3 TPR12=0x38383031), from 5H4K1L/Radxa-Cubie-A5E-ImmortalWrt — do not use on 2GB/4GB variants
-          - LuCI, Tailscale + kmod-tun + ca-bundle baked in
+          - All-in-one packages baked in: LuCI + Vantage theme/app, Tailscale, AdGuard Home, Cloudflare Tunnel, SQM (cake), network tools, collectd/statistics, storage tools (see README)
           - Network defaults: WAN eth1 is a DHCP client (plug into the Xiaomi router LAN, gets a 192.168.10.x lease); LAN br-lan (eth0) is 192.168.1.1/24; SSH and LuCI are allowed from the WAN side for management from the Xiaomi network — do not expose eth1 to the open internet
           - Note: official OpenWrt has no AIC8800 Wi-Fi driver, so onboard Wi-Fi is not expected; use Ethernet
           - Flash the ext4 sdcard image to microSD (ext4 only, no squashfs/initramfs). Untested on hardware until boot test.
