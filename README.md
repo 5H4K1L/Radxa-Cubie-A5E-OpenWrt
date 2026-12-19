@@ -20,12 +20,38 @@ Do not apply these values to other RAM variants without testing.
    standalone U-Boot with the 1 GB DRAM timing, verifies the four TPR values
    in the generated `.config`, and uploads `u-boot-sunxi-with-spl.bin` as a
    workflow artifact.
-2. Full OpenWrt image (LuCI, Tailscale + kmod-tun + ca-bundle baked in) —
-   next step, after the U-Boot milestone is verified.
+2. Full OpenWrt image, ext4 sdcard only, with the all-in-one package set
+   below baked in. Rootfs partition is 512 MB (resize to the full SD card
+   after flashing if wanted).
 
 Note: official OpenWrt SNAPSHOT has no AIC8800 Wi-Fi driver package, so
 onboard Wi-Fi is not expected in the OpenWrt image unless a driver is added
 later. Ethernet is the primary interface.
+
+## Baked-in packages
+
+Everything is built into the image; no post-flash `apk add` needed:
+
+- **LuCI** + **Vantage theme/app**
+  ([anothaDev/luci-theme-vantage](https://github.com/anothaDev/luci-theme-vantage),
+  GPL-3.0, added as a pinned extra feed in the workflow and built from
+  source; its signed apk repository key/feed are also included in the image
+  so Vantage can be updated later with `apk upgrade`)
+- LuCI apps: firewall, package manager, statistics, ttyd terminal,
+  Cloudflare Tunnel, SQM
+- **Tailscale** (+ kmod-tun), **AdGuard Home**, **cloudflared**
+- **SQM QoS** (cake: `kmod-sched-cake`, `kmod-ifb`, `sqm-scripts`)
+- Base network: dnsmasq, firewall4, PPPoE (`ppp-mod-pppoe`)
+- Network tools: tcpdump, iperf3, speedtest-go, ethtool, curl, wget-ssl,
+  rsync, openssh-sftp-server
+- Utilities: nano, htop, btop, openssl-util, usbutils
+- Monitoring: collectd (cpu/interface/iwinfo/load/memory/network/rrdtool)
+  + rrdtool1
+- Storage: block-mount, e2fsprogs, resize2fs, parted, losetup
+
+Personal configuration (PPPoE credentials, root password, Tailscale
+identity, AdGuard settings) is **not** in the image — restore it from a
+config backup after flashing.
 
 ## Network defaults
 
