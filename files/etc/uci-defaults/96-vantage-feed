@@ -1,0 +1,12 @@
+#!/bin/sh
+# The Vantage theme is built from an extra feed named "vantage", so the
+# generated distfeeds.list gains a downloads.openwrt.org/.../vantage/
+# entry that 404s (that feed is not hosted by OpenWrt). The real signed
+# repository is already in customfeeds.list; drop the bogus line so
+# apk update stays clean.
+
+[ -f /etc/apk/repositories.d/distfeeds.list ] && \
+	sed -i '\|downloads.openwrt.org.*/vantage/packages.adb|d' \
+		/etc/apk/repositories.d/distfeeds.list
+
+exit 0
