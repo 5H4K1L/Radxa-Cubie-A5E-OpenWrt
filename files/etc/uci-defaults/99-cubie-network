@@ -4,13 +4,13 @@
 # Intended topology (Alex's setup): the board's eth1 plugs into the main
 # Xiaomi router's LAN (192.168.10.0/24) and takes a DHCP lease there, so
 # the board is reachable from the Xiaomi network. br-lan (eth0) stays the
-# usual 192.168.1.1/24 for direct access.
+# usual 192.168.11.1/24 for direct access.
 #
 # WARNING: SSH/LuCI are opened on the wan side so the board can be managed
 # from the Xiaomi network. Do not plug eth1 straight into an untrusted
 # network / the open internet without removing these rules first.
 
-# --- LAN: br-lan bridge over eth0, 192.168.1.1/24 ---
+# --- LAN: br-lan bridge over eth0, 192.168.11.1/24 ---
 uci -q set network.br_lan=device
 uci -q set network.br_lan.name='br-lan'
 uci -q set network.br_lan.type='bridge'
@@ -20,7 +20,7 @@ uci -q add_list network.br_lan.ports='eth0'
 uci -q set network.lan=interface
 uci -q set network.lan.device='br-lan'
 uci -q set network.lan.proto='static'
-uci -q set network.lan.ipaddr='192.168.1.1'
+uci -q set network.lan.ipaddr='192.168.11.1'
 uci -q set network.lan.netmask='255.255.255.0'
 
 # --- WAN: eth1, DHCP client of the Xiaomi router ---
