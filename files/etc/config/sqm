@@ -1,5 +1,5 @@
 config queue 'eth1'
-	option enabled '0'
+	option enabled '1'
 	option interface 'pppoe-wan'
 	option download '83000'
 	option upload '84000'
