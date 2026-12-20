@@ -60,262 +60,6 @@ jobs:
           grep -E 'TPR(6|10|11|12)' \
             openwrt/package/boot/uboot-sunxi/patches/999-cubie-a5e-1gb-dram.patch
 
-      - name: Add AIC8800 Wi-Fi driver (ImmortalWrt package + mmc1 DTS)
-        run: |
-          # Official OpenWrt has no AIC8800 driver and the Cubie DTS does not
-          # enable mmc1 (the SDIO bus the AIC8800D80 sits on). Take the
-          # package definition from ImmortalWrt (pinned commit; driver
-          # source itself is radxa-pkg/aic8800, fetched by the package) and
-          # the mmc1 DTS patch from ImmortalWrt's sunxi patches-6.18.
-          # No akorshun code is used.
-          git clone --depth 1 --filter=blob:none --sparse \
-            https://github.com/immortalwrt/immortalwrt.git immortalwrt
-          cd immortalwrt
-          git fetch --depth 1 origin 78eb1c4aeb24ef3f48676a682255beb7fa31bc8b
-          git checkout -q 78eb1c4aeb24ef3f48676a682255beb7fa31bc8b
-          git sparse-checkout set package/kernel/aic8800
-          cd ..
-          ls immortalwrt/package/kernel/aic8800/Makefile
-          cp -a immortalwrt/package/kernel/aic8800 openwrt/package/kernel/aic8800
-          ls openwrt/package/kernel/aic8800/patches/
-          # Build #12/#13 failed in the aic8800 package on kernel 6.18 /
-          # mac80211 backports 7.2. Verified against the pinned sources
-          # (ImmortalWrt 78eb1c4, driver radxa-pkg 89f865b, backports 7.2
-          # and linux-6.18.y headers):
-          # - expansion-to-defined: real, in aic8800_bsp/*_compat.c
-          #   (#if CFG_USER_... where the macro expands to defined(...)).
-          # - missing-prototypes: real (#12), vendor driver style.
-          # - cfg80211_chandef_dfs_required/usable/cac_time are declared
-          #   in both backports 7.2 and kernel 6.18 cfg80211.h
-          #   (dfs_required takes a 3rd iftype argument, e.g.
-          #   NL80211_IFTYPE_AP; usable/cac_time take wiphy+chandef),
-          #   cfg80211_radar_event/background_radar_event are static
-          #   inlines there, and cfg80211_cac_event's link_id argument
-          #   is already handled by ImmortalWrt patch 020 under
-          #   BUILD_OPENWRT. The pinned driver source contains no
-          #   chandef_dfs_* or apm_chan_flags references at all, so do
-          #   NOT macro-map these names via -D: a function-like macro
-          #   also rewrites the declarations/inline definitions in
-          #   cfg80211.h and breaks the build. If a future driver
-          #   update adds such calls, fix them with a package patch
-          #   (090-*.patch) using the signatures above, not macros.
-          # - fortify memset (__write_overflow_field, attribute error)
-          #   cannot be downgraded with -Wno-error (no such option);
-          #   it needs a source fix if it ever appears in this driver.
-          # Build #16 then failed on add/get/del_key: OpenWrt main's
-          # mac80211 subsys patch 606 (CIP API) changed cfg80211_ops
-          # add/get/del_key from 'bool pairwise' to
-          # 'enum nl80211_key_type type' on top of backports 7.2
-          # (kernel 6.18 itself still has bool). Patch 091 below
-          # adapts the SDIO driver (the only variant built here;
-          # USB/PCIe copies patched too so enabling them cannot
-          # reintroduce the same failure);
-          # pairwise is derived as type == NL80211_KEYTYPE_PAIRWISE,
-          # exactly as upstream drivers were converted in 606, and
-          # the internal WEP caller passes NL80211_KEYTYPE_GROUP.
-          # Scanned the rest: every cfg80211_op the driver assigns
-          # still exists in backports 7.2, and 606 is the only
-          # subsys patch that changes an existing ops signature
-          # (others only add new ops); ImmortalWrt patch 020 already
-          # covers the 6.16/6.17 signature changes under
-          # BUILD_OPENWRT. Compile-tested on instabox with the
-          # OpenWrt snapshot SDK (kernel 6.18.68, gcc 15.3,
-          # backports 7.2 + subsys patches incl. 606); first pass
-          # then hit only -Werror=unused-label in rwnx_msg_rx.c,
-          # hence the unused-*/vendor downgrades below.
-          # Downgrade the vendor-style warnings that are errors here
-          # comprehensively (incompatible-pointer-types etc. are
-          # hard errors with newer GCC/kernel Werror sets), so one
-          # long build surfaces every remaining real error at once
-          # (a truly missing symbol still fails at modpost/link).
-          # Note: -Wno-error=return-mismatch does not exist in GCC,
-          # do not add it.
-          sed -i "s|-DBUILD_OPENWRT|-DBUILD_OPENWRT -D__NO_FORTIFY -Wno-error=missing-prototypes -Wno-error=expansion-to-defined -Wno-error=implicit-function-declaration -Wno-error=stringop-overflow -Wno-error=array-bounds -Wno-error=incompatible-pointer-types -Wno-error=int-conversion -Wno-error=implicit-int -Wno-error=unused-variable -Wno-error=unused-function -Wno-error=unused-parameter -Wno-error=sign-compare -Wno-error=maybe-uninitialized -Wno-error=format -Wno-error=format-overflow -Wno-error=pointer-sign -Wno-error=strict-prototypes -Wno-error=old-style-definition -Wno-error=declaration-after-statement -Wno-error=cast-function-type -Wno-error=enum-conversion -Wno-error=stringop-truncation -Wno-error=address-of-packed-member -Wno-error=packed-not-aligned -Wno-error=dangling-pointer -Wno-error=use-after-free -Wno-error=unused-label -Wno-error=unused-but-set-variable -Wno-error=unused-but-set-parameter -Wno-error=unused-const-variable -Wno-error=unused-local-typedefs -Wno-error=unused-result -Wno-error=unused-value -Wno-error=unused-macros -Wno-error=tautological-compare -Wno-error=logical-op -Wno-error=duplicated-cond -Wno-error=duplicated-branches -Wno-error=restrict -Wno-error=nonnull -Wno-error=overflow -Wno-error=shift-count-overflow -Wno-error=shift-negative-value -Wno-error=parentheses -Wno-error=switch -Wno-error=return-type -Wno-error=comment -Wno-error=multichar -Wno-error=char-subscripts -Wno-error=sequence-point -Wno-error=uninitialized -Wno-error=missing-field-initializers -Wno-error=missing-braces -Wno-error=empty-body -Wno-error=type-limits -Wno-error=clobbered -Wno-error=ignored-qualifiers -Wno-error=override-init|" \
-            openwrt/package/kernel/aic8800/Makefile
-          grep -n 'Wno-error=expansion-to-defined' \
-            openwrt/package/kernel/aic8800/Makefile
-          grep -n '__NO_FORTIFY' openwrt/package/kernel/aic8800/Makefile
-          # Fortify memcpy/memset overflow in rwnx_rx_add_rtap_hdr
-          # (rwnx_rx.c): rtap points into skb headroom sized rtap_len,
-          # larger than sizeof(struct ieee80211_radiotap_header), so
-          # fortify's compile-time object-size check fires. __NO_FORTIFY
-          # above disables fortify wrappers for this package; this
-          # package patch is belt-and-braces, replacing that one
-          # memset with a byte loop fortify cannot flag.
-          mkdir -p openwrt/package/kernel/aic8800/patches
-          cat > openwrt/package/kernel/aic8800/patches/090-fix-fortify-rtap-memset.patch <<'PATCH'
-          --- a/src/SDIO/driver_fw/driver/aic8800/aic8800_fdrv/rwnx_rx.c
-          +++ b/src/SDIO/driver_fw/driver/aic8800/aic8800_fdrv/rwnx_rx.c
-          @@ -1169,7 +1169,7 @@ static void rwnx_rx_add_rtap_hdr(struct rwnx_hw *rwnx_hw,
-           	bool aggregation = false;
-           
-           	rtap = (struct ieee80211_radiotap_header *)skb_push(skb, rtap_len);
-          -	memset((u8 *) rtap, 0, rtap_len);
-          +	{ u8 *p = (u8 *)rtap; int i; for (i = 0; i < rtap_len; i++) p[i] = 0; }
-           
-           	rtap->it_version = 0;
-           	rtap->it_pad = 0;
-          PATCH
-          ls openwrt/package/kernel/aic8800/patches/090-fix-fortify-rtap-memset.patch
-          # cfg80211 key ops: bool pairwise -> enum nl80211_key_type
-          # (OpenWrt mac80211 subsys patch 606, see above).
-          cat > openwrt/package/kernel/aic8800/patches/091-fix-key-type-enum.patch <<'PATCH'
-          --- a/src/SDIO/driver_fw/driver/aic8800/aic8800_fdrv/rwnx_main.c
-          +++ b/src/SDIO/driver_fw/driver/aic8800/aic8800_fdrv/rwnx_main.c
-          @@ -2297,8 +2297,8 @@
-           #if (LINUX_VERSION_CODE >= HIGH_KERNEL_VERSION2)
-           																	 int link_id,
-           #endif
-          -									 u8 key_index, bool pairwise, const u8 *mac_addr,
-          -									 struct key_params *params)
-          +									 u8 key_index, enum nl80211_key_type type,
-          +									 const u8 *mac_addr, struct key_params *params)
-           
-           {
-           	struct rwnx_hw *rwnx_hw = wiphy_priv(wiphy);
-          @@ -2312,6 +2312,8 @@
-           	struct rwnx_sta *sta = NULL;
-           	struct rwnx_key *rwnx_key;
-           
-          +	bool pairwise = type == NL80211_KEYTYPE_PAIRWISE;
-          +
-           	RWNX_DBG(RWNX_FN_ENTRY_STR);
-           
-           	if (mac_addr) {
-          @@ -2420,7 +2422,7 @@
-           #if (LINUX_VERSION_CODE >= HIGH_KERNEL_VERSION2)
-                                                                            int link_id,
-           #endif
-          -								 u8 key_index, bool pairwise, const u8 *mac_addr,
-          +								 u8 key_index, enum nl80211_key_type type, const u8 *mac_addr,
-           								 void *cookie,
-           								 void (*callback)(void *cookie, struct key_params*))
-           {
-          @@ -2443,7 +2445,7 @@
-           #if (LINUX_VERSION_CODE >= HIGH_KERNEL_VERSION2)
-                                                                            int link_id,
-           #endif
-          -								 u8 key_index, bool pairwise, const u8 *mac_addr)
-          +								 u8 key_index, enum nl80211_key_type type, const u8 *mac_addr)
-           {
-           	struct rwnx_hw *rwnx_hw = wiphy_priv(wiphy);
-           #ifdef BUILD_OPENWRT
-          @@ -2596,7 +2598,7 @@
-           #if (LINUX_VERSION_CODE >= HIGH_KERNEL_VERSION2)
-                                           0,
-           #endif
-          -				sme->key_idx, false, NULL, &key_params);
-          +				sme->key_idx, NL80211_KEYTYPE_GROUP, NULL, &key_params);
-           	}
-           #if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 17, 0) || defined(CONFIG_WPA3_FOR_OLD_KERNEL)
-           	else if ((sme->auth_type == NL80211_AUTHTYPE_SAE) &&
-          --- a/src/USB/driver_fw/drivers/aic8800/aic8800_fdrv/rwnx_main.c
-          +++ b/src/USB/driver_fw/drivers/aic8800/aic8800_fdrv/rwnx_main.c
-          @@ -2954,7 +2954,7 @@
-           #if (LINUX_VERSION_CODE >= HIGH_KERNEL_VERSION2)
-                                                                            int link_id,
-           #endif
-          -                                 u8 key_index, bool pairwise, const u8 *mac_addr,
-          +                                 u8 key_index, enum nl80211_key_type type, const u8 *mac_addr,
-                                            struct key_params *params)
-           {
-               struct rwnx_hw *rwnx_hw = wiphy_priv(wiphy);
-          @@ -2968,6 +2968,8 @@
-               struct rwnx_sta *sta = NULL;
-               struct rwnx_key *rwnx_key;
-           
-          +    bool pairwise = type == NL80211_KEYTYPE_PAIRWISE;
-          +
-               RWNX_DBG(RWNX_FN_ENTRY_STR);
-           
-               if (mac_addr) {
-          @@ -3078,7 +3080,7 @@
-                                                                            int link_id,
-           #endif
-           
-          -                                 u8 key_index, bool pairwise, const u8 *mac_addr,
-          +                                 u8 key_index, enum nl80211_key_type type, const u8 *mac_addr,
-                                            void *cookie,
-                                            void (*callback)(void *cookie, struct key_params*))
-           {
-          @@ -3102,7 +3104,7 @@
-                                                                            int link_id,
-           #endif
-           
-          -                                 u8 key_index, bool pairwise, const u8 *mac_addr)
-          +                                 u8 key_index, enum nl80211_key_type type, const u8 *mac_addr)
-           {
-               struct rwnx_hw *rwnx_hw = wiphy_priv(wiphy);
-           #ifdef BUILD_OPENWRT
-          @@ -3259,7 +3261,7 @@
-           #if (LINUX_VERSION_CODE >= HIGH_KERNEL_VERSION2)
-                                           0,
-           #endif
-          -	sme->key_idx, false, NULL, &key_params);
-          +	sme->key_idx, NL80211_KEYTYPE_GROUP, NULL, &key_params);
-               }
-           #if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 17, 0) || defined(CONFIG_WPA3_FOR_OLD_KERNEL)
-               else if ((sme->auth_type == NL80211_AUTHTYPE_SAE) &&
-          --- a/src/PCIE/driver_fw/driver/aic8800/aic8800_fdrv/rwnx_main.c
-          +++ b/src/PCIE/driver_fw/driver/aic8800/aic8800_fdrv/rwnx_main.c
-          @@ -2453,7 +2453,7 @@
-           #if (LINUX_VERSION_CODE >= HIGH_KERNEL_VERSION)
-           																int link_id,
-           #endif
-          -								 u8 key_index, bool pairwise, const u8 *mac_addr,
-          +								 u8 key_index, enum nl80211_key_type type, const u8 *mac_addr,
-           								 struct key_params *params)
-           {
-           	struct rwnx_hw *rwnx_hw = wiphy_priv(wiphy);
-          @@ -2467,6 +2467,8 @@
-           	struct rwnx_sta *sta = NULL;
-           	struct rwnx_key *rwnx_key;
-           
-          +	bool pairwise = type == NL80211_KEYTYPE_PAIRWISE;
-          +
-           	RWNX_DBG(RWNX_FN_ENTRY_STR);
-           
-           	if (mac_addr) {
-          @@ -2575,7 +2577,7 @@
-           #if (LINUX_VERSION_CODE >= HIGH_KERNEL_VERSION)
-           																int link_id,
-           #endif
-          -								 u8 key_index, bool pairwise, const u8 *mac_addr,
-          +								 u8 key_index, enum nl80211_key_type type, const u8 *mac_addr,
-           								 void *cookie,
-           								 void (*callback)(void *cookie, struct key_params*))
-           {
-          @@ -2599,7 +2601,7 @@
-           																int link_id,
-           #endif
-           
-          -								 u8 key_index, bool pairwise, const u8 *mac_addr)
-          +								 u8 key_index, enum nl80211_key_type type, const u8 *mac_addr)
-           {
-           	struct rwnx_hw *rwnx_hw = wiphy_priv(wiphy);
-           #ifdef BUILD_OPENWRT
-          @@ -2744,7 +2746,7 @@
-           #if (LINUX_VERSION_CODE >= HIGH_KERNEL_VERSION)
-           									0,
-           #endif
-          -		sme->key_idx, false, NULL, &key_params);
-          +		sme->key_idx, NL80211_KEYTYPE_GROUP, NULL, &key_params);
-           	}
-           #if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 17, 0) || defined(CONFIG_WPA3_FOR_OLD_KERNEL)
-           	else if ((sme->auth_type == NL80211_AUTHTYPE_SAE) &&
-          PATCH
-          ls openwrt/package/kernel/aic8800/patches/091-fix-key-type-enum.patch
-          grep -q 'enum nl80211_key_type type' \
-            openwrt/package/kernel/aic8800/patches/091-fix-key-type-enum.patch
-          # Guard against re-adding the broken cfg80211 -D macros
-          ! grep -q 'cfg80211_radar_event_link\|cfg80211_cac_event_link' \
-            openwrt/package/kernel/aic8800/Makefile
-          # Kernel patch dir for the snapshot kernel (6.18 at time of writing)
-          kdir=$(ls -d openwrt/target/linux/sunxi/patches-* | sort -V | tail -1)
-          echo "kernel patch dir: $kdir"
-          cp patches/kernel/701-Add-wifi-mmc1-to-Radxa-Cubie-A5E.patch "$kdir/"
-          grep -l mmc1 "$kdir"/701-Add-wifi-mmc1-to-Radxa-Cubie-A5E.patch
-
       - name: Feeds and config
         run: |
           cd openwrt
@@ -374,13 +118,29 @@ jobs:
                    'CONFIG_PACKAGE_resize2fs=y' \
                    'CONFIG_PACKAGE_parted=y' \
                    'CONFIG_PACKAGE_losetup=y' \
-                   'CONFIG_PACKAGE_kmod-aic8800-sdio=y' \
-                   'CONFIG_PACKAGE_aic8800-sdio-firmware=y' \
-                   'CONFIG_PACKAGE_wpad-openssl=y' \
-                   'CONFIG_PACKAGE_iw=y' \
+                   'CONFIG_PACKAGE_luci-app-vnstat2=y' \
+                   'CONFIG_PACKAGE_vnstat2=y' \
+                   'CONFIG_PACKAGE_luci-app-nlbwmon=y' \
+                   'CONFIG_PACKAGE_nlbwmon=y' \
+                   'CONFIG_PACKAGE_luci-app-watchcat=y' \
+                   'CONFIG_PACKAGE_watchcat=y' \
+                   'CONFIG_PACKAGE_bind-dig=y' \
+                   'CONFIG_PACKAGE_mtr-nojson=y' \
+                   'CONFIG_PACKAGE_tmux=y' \
+                   'CONFIG_PACKAGE_kmod-tcp-bbr=y' \
                    'CONFIG_PACKAGE_kmod-zram=y' \
                    'CONFIG_PACKAGE_zram-swap=y'; do
             grep -qx "$v" .config && echo "OK $v" || { echo "MISSING $v"; exit 1; }
+          done
+          # No-Wi-Fi build: AIC8800/wpad/iw must stay out
+          for v in 'CONFIG_PACKAGE_kmod-aic8800-sdio' \
+                   'CONFIG_PACKAGE_aic8800-sdio-firmware' \
+                   'CONFIG_PACKAGE_wpad-openssl'; do
+            if grep -qx "$v=y" .config; then
+              echo "UNEXPECTED $v=y (no-Wi-Fi build)"; exit 1
+            else
+              echo "OK $v off"
+            fi
           done
           # ext4 sdcard only: squashfs/initramfs must stay off after defconfig
           for v in 'CONFIG_TARGET_ROOTFS_SQUASHFS' \
@@ -396,11 +156,13 @@ jobs:
         run: |
           # files/etc/uci-defaults/99-cubie-network: WAN eth1 = DHCP client
           # (lease from the Xiaomi router, 192.168.10.x), LAN br-lan/eth0 =
-          # 192.168.1.1/24, SSH+LuCI allowed from the wan side so the board
+          # 192.168.11.1/24, SSH+LuCI allowed from the wan side so the board
           # is manageable from the Xiaomi network.
           mkdir -p openwrt/files
           cp -a files/. openwrt/files/
-          chmod +x openwrt/files/etc/uci-defaults/95-zram-swap openwrt/files/etc/uci-defaults/99-cubie-network openwrt/files/etc/uci-defaults/98-vantage-theme openwrt/files/etc/uci-defaults/97-tailscale-zone openwrt/files/etc/uci-defaults/96-vantage-feed
+          chmod +x openwrt/files/etc/init.d/ramtmp openwrt/files/etc/uci-defaults/94-postflash-defaults openwrt/files/etc/uci-defaults/95-zram-swap openwrt/files/etc/uci-defaults/99-cubie-network openwrt/files/etc/uci-defaults/98-vantage-theme openwrt/files/etc/uci-defaults/97-tailscale-zone openwrt/files/etc/uci-defaults/96-vantage-feed
+          sh -n openwrt/files/etc/init.d/ramtmp
+          sh -n openwrt/files/etc/uci-defaults/94-postflash-defaults
           sh -n openwrt/files/etc/uci-defaults/95-zram-swap
           sh -n openwrt/files/etc/uci-defaults/96-vantage-feed
           sh -n openwrt/files/etc/uci-defaults/97-tailscale-zone
@@ -459,9 +221,19 @@ jobs:
                      luci-app-ttyd nano htop btop openssl-util usbutils \
                      collectd rrdtool1 block-mount e2fsprogs resize2fs \
                      parted losetup dnsmasq firewall4 ppp-mod-pppoe \
-                     kmod-aic8800-sdio aic8800-sdio-firmware wpad-openssl iw \
+                     luci-app-vnstat2 vnstat2 luci-app-nlbwmon nlbwmon \
+                     luci-app-watchcat watchcat bind-dig mtr-nojson tmux \
+                     kmod-tcp-bbr \
                      kmod-zram zram-swap; do
             grep -q "^$pkg -" "$manifest" && echo "OK manifest $pkg" || { echo "MISSING manifest $pkg"; exit 1; }
+          done
+          # No-Wi-Fi build: driver/wpad must not be in manifest
+          for pkg in kmod-aic8800-sdio aic8800-sdio-firmware wpad-openssl; do
+            if grep -q "^$pkg -" "$manifest"; then
+              echo "UNEXPECTED manifest $pkg (no-Wi-Fi build)"; exit 1
+            else
+              echo "OK manifest $pkg absent"
+            fi
           done
           # ext4-only build: no squashfs/initramfs artifacts expected
           if ls out/ | grep -qiE 'squashfs|initramfs'; then
@@ -474,9 +246,10 @@ jobs:
             echo "- U-Boot: 1GB DRAM timing injected via uboot-sunxi patch (TPR verified in built .config)"
             echo "- Image: ext4 sdcard only (no squashfs/initramfs)"
             echo "- Packages: all-in-one (LuCI+Vantage, Tailscale, AdGuard Home, cloudflared, SQM/cake, tools, monitoring, storage) baked in"
-            echo "- Network: WAN eth1 DHCP client (Xiaomi LAN 192.168.10.x), LAN br-lan 192.168.1.1, SSH+LuCI allowed from WAN side"
+            echo "- Network: WAN eth1 DHCP client (Xiaomi LAN 192.168.10.x), LAN br-lan 192.168.11.1, SSH+LuCI allowed from WAN side"
             echo "- zram: 256MB compressed swap (kmod-zram + zram-swap, uci-defaults 95-zram-swap)"
-            echo "- Wi-Fi: AIC8800D80 SDIO driver (ImmortalWrt package, radxa-pkg source) + mmc1 DTS patch baked in — hardware test pending"
+            echo "- Wi-Fi: none (AIC8800 driver removed, wired-only build)"
+            echo "- Extras: vnstat2/nlbwmon bandwidth accounting, watchcat, dig/mtr/tmux/BBR; post-flash defaults baked in (SQM on, AdGuard DNS/dnsmasq 5353, DHCP gw/DNS, IPv6 RA off, LuCI AdGuard shortcut, RAM tmpfs)"
             ls -1
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -496,9 +269,11 @@ jobs:
           - Base: official OpenWrt main @ $OPENWRT_COMMIT, sunxi/cortexa53, radxa_cubie-a5e
           - Custom U-Boot with 1GB DRAM timing (TPR6=0x3a000000 TPR10=0x882f3333 TPR11=0xe6e6e2e3 TPR12=0x38383031), from 5H4K1L/Radxa-Cubie-A5E-ImmortalWrt — do not use on 2GB/4GB variants
           - All-in-one packages baked in: LuCI + Vantage theme/app, Tailscale, AdGuard Home, Cloudflare Tunnel, SQM (cake), network tools, collectd/statistics, storage tools (see README)
-          - Network defaults: WAN eth1 is a DHCP client (plug into the Xiaomi router LAN, gets a 192.168.10.x lease); LAN br-lan (eth0) is 192.168.1.1/24; SSH and LuCI are allowed from the WAN side for management from the Xiaomi network — do not expose eth1 to the open internet
+          - Network defaults: WAN eth1 is a DHCP client (plug into the Xiaomi router LAN, gets a 192.168.10.x lease); LAN br-lan (eth0) is 192.168.11.1/24; SSH and LuCI are allowed from the WAN side for management from the Xiaomi network — do not expose eth1 to the open internet
           - zram compressed swap: 256MB (kmod-zram + zram-swap baked in, size set on first boot)
-          - Wi-Fi: AIC8800D80 SDIO driver baked in (ImmortalWrt package/kernel/aic8800 @78eb1c4, driver source radxa-pkg/aic8800) with mmc1 DTS patch from ImmortalWrt; Bluetooth off. Hardware test pending — check LuCI Network > Wireless after flash
+          - Wi-Fi: none in this build — AIC8800 driver/firmware/wpad removed (wired-only main router)
+          - Extras baked in: vnstat2 + nlbwmon bandwidth accounting, watchcat auto-recovery, bind-dig/mtr/tmux, kmod-tcp-bbr
+          - Post-flash defaults baked in: SQM cake 83/84 enabled, dnsmasq on 5353 for AdGuard Home on 53 (AdGuard config/password still restored/set by owner), DHCP gateway/DNS options, IPv6 RA/DHCPv6 off, LuCI Services > AdGuard Home shortcut, RAM tmpfs tuning
           - Flash the ext4 sdcard image to microSD (ext4 only, no squashfs/initramfs). Untested on hardware until boot test.
           EOF
           gh release create "$tag" out/* \
