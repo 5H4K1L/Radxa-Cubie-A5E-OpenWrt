@@ -78,6 +78,13 @@ jobs:
           ls immortalwrt/package/kernel/aic8800/Makefile
           cp -a immortalwrt/package/kernel/aic8800 openwrt/package/kernel/aic8800
           ls openwrt/package/kernel/aic8800/patches/
+          # Build #12 failed: kernel 6.18 treats -Wmissing-prototypes as
+          # error for out-of-tree modules; vendor driver lacks prototypes.
+          # Downgrade that one warning in the package's NOSTDINC_FLAGS.
+          sed -i 's|-DBUILD_OPENWRT|-DBUILD_OPENWRT -Wno-error=missing-prototypes|' \
+            openwrt/package/kernel/aic8800/Makefile
+          grep -n 'Wno-error=missing-prototypes' \
+            openwrt/package/kernel/aic8800/Makefile
           # Kernel patch dir for the snapshot kernel (6.18 at time of writing)
           kdir=$(ls -d openwrt/target/linux/sunxi/patches-* | sort -V | tail -1)
           echo "kernel patch dir: $kdir"
@@ -145,7 +152,9 @@ jobs:
                    'CONFIG_PACKAGE_kmod-aic8800-sdio=y' \
                    'CONFIG_PACKAGE_aic8800-sdio-firmware=y' \
                    'CONFIG_PACKAGE_wpad-openssl=y' \
-                   'CONFIG_PACKAGE_iw=y'; do
+                   'CONFIG_PACKAGE_iw=y' \
+                   'CONFIG_PACKAGE_kmod-zram=y' \
+                   'CONFIG_PACKAGE_zram-swap=y'; do
             grep -qx "$v" .config && echo "OK $v" || { echo "MISSING $v"; exit 1; }
           done
           # ext4 sdcard only: squashfs/initramfs must stay off after defconfig
@@ -166,7 +175,8 @@ jobs:
           # is manageable from the Xiaomi network.
           mkdir -p openwrt/files
           cp -a files/. openwrt/files/
-          chmod +x openwrt/files/etc/uci-defaults/99-cubie-network openwrt/files/etc/uci-defaults/98-vantage-theme openwrt/files/etc/uci-defaults/97-tailscale-zone openwrt/files/etc/uci-defaults/96-vantage-feed
+          chmod +x openwrt/files/etc/uci-defaults/95-zram-swap openwrt/files/etc/uci-defaults/99-cubie-network openwrt/files/etc/uci-defaults/98-vantage-theme openwrt/files/etc/uci-defaults/97-tailscale-zone openwrt/files/etc/uci-defaults/96-vantage-feed
+          sh -n openwrt/files/etc/uci-defaults/95-zram-swap
           sh -n openwrt/files/etc/uci-defaults/96-vantage-feed
           sh -n openwrt/files/etc/uci-defaults/97-tailscale-zone
           sh -n openwrt/files/etc/uci-defaults/98-vantage-theme
@@ -182,7 +192,15 @@ jobs:
       - name: Build image
         run: |
           cd openwrt
-          make -j$(nproc) || make -j1 V=s
+          set -o pipefail
+          make -j$(nproc) 2>&1 | tee ../build.log || make -j1 V=s 2>&1 | tee -a ../build.log
+
+      - name: Upload build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build.log
 
       - name: Verify DRAM timing in built U-Boot
         run: |
@@ -216,7 +234,8 @@ jobs:
                      luci-app-ttyd nano htop btop openssl-util usbutils \
                      collectd rrdtool1 block-mount e2fsprogs resize2fs \
                      parted losetup dnsmasq firewall4 ppp-mod-pppoe \
-                     kmod-aic8800-sdio aic8800-sdio-firmware wpad-openssl iw; do
+                     kmod-aic8800-sdio aic8800-sdio-firmware wpad-openssl iw \
+                     kmod-zram zram-swap; do
             grep -q "^$pkg -" "$manifest" && echo "OK manifest $pkg" || { echo "MISSING manifest $pkg"; exit 1; }
           done
           # ext4-only build: no squashfs/initramfs artifacts expected
@@ -231,6 +250,7 @@ jobs:
             echo "- Image: ext4 sdcard only (no squashfs/initramfs)"
             echo "- Packages: all-in-one (LuCI+Vantage, Tailscale, AdGuard Home, cloudflared, SQM/cake, tools, monitoring, storage) baked in"
             echo "- Network: WAN eth1 DHCP client (Xiaomi LAN 192.168.10.x), LAN br-lan 192.168.1.1, SSH+LuCI allowed from WAN side"
+            echo "- zram: 256MB compressed swap (kmod-zram + zram-swap, uci-defaults 95-zram-swap)"
             echo "- Wi-Fi: AIC8800D80 SDIO driver (ImmortalWrt package, radxa-pkg source) + mmc1 DTS patch baked in — hardware test pending"
             ls -1
           } >> "$GITHUB_STEP_SUMMARY"
@@ -252,6 +272,7 @@ jobs:
           - Custom U-Boot with 1GB DRAM timing (TPR6=0x3a000000 TPR10=0x882f3333 TPR11=0xe6e6e2e3 TPR12=0x38383031), from 5H4K1L/Radxa-Cubie-A5E-ImmortalWrt — do not use on 2GB/4GB variants
           - All-in-one packages baked in: LuCI + Vantage theme/app, Tailscale, AdGuard Home, Cloudflare Tunnel, SQM (cake), network tools, collectd/statistics, storage tools (see README)
           - Network defaults: WAN eth1 is a DHCP client (plug into the Xiaomi router LAN, gets a 192.168.10.x lease); LAN br-lan (eth0) is 192.168.1.1/24; SSH and LuCI are allowed from the WAN side for management from the Xiaomi network — do not expose eth1 to the open internet
+          - zram compressed swap: 256MB (kmod-zram + zram-swap baked in, size set on first boot)
           - Wi-Fi: AIC8800D80 SDIO driver baked in (ImmortalWrt package/kernel/aic8800 @78eb1c4, driver source radxa-pkg/aic8800) with mmc1 DTS patch from ImmortalWrt; Bluetooth off. Hardware test pending — check LuCI Network > Wireless after flash
           - Flash the ext4 sdcard image to microSD (ext4 only, no squashfs/initramfs). Untested on hardware until boot test.
           EOF
