@@ -24,9 +24,9 @@ Do not apply these values to other RAM variants without testing.
    below baked in. Rootfs partition is 512 MB (resize to the full SD card
    after flashing if wanted).
 
-Note: official OpenWrt SNAPSHOT has no AIC8800 Wi-Fi driver package, so
-onboard Wi-Fi is not expected in the OpenWrt image unless a driver is added
-later. Ethernet is the primary interface.
+This is a **no-Wi-Fi build**: the AIC8800 driver/firmware/wpad were removed
+at the owner's request (2026-12-20) — the board runs wired-only as the main
+router and a separate AP provides Wi-Fi.
 
 ## Baked-in packages
 
@@ -45,9 +45,18 @@ Everything is built into the image; no post-flash `apk add` needed:
 - Network tools: tcpdump, iperf3, speedtest-go, ethtool, curl, wget-ssl,
   rsync, openssh-sftp-server
 - Utilities: nano, htop, btop, openssl-util, usbutils
-- Monitoring: collectd (cpu/interface/iwinfo/load/memory/network/rrdtool)
+- Monitoring: collectd (cpu/interface/load/memory/network/rrdtool)
   + rrdtool1
 - Storage: block-mount, e2fsprogs, resize2fs, parted, losetup
+- **zram** compressed swap, 256 MB (`kmod-zram` + `zram-swap`, size set
+  on first boot by `files/etc/uci-defaults/95-zram-swap`)
+- Bandwidth accounting: `luci-app-vnstat2`/`vnstat2`, `luci-app-nlbwmon`/`nlbwmon`
+- Auto-recovery: `luci-app-watchcat`/`watchcat` (package default config)
+- Utilities: `bind-dig`, `mtr-nojson`, `tmux`, `kmod-tcp-bbr`
+- Post-flash defaults baked in (`94-postflash-defaults`): SQM cake 83/84
+  enabled, dnsmasq on 5353 for AdGuard Home on 53, DHCP gateway/DNS
+  options, IPv6 RA/DHCPv6 off, LuCI Services → AdGuard Home shortcut,
+  RAM tmpfs tuning (`/etc/init.d/ramtmp`: /tmp 256 MB, /var/log 64 MB)
 
 Personal configuration (PPPoE credentials, root password, Tailscale
 identity, AdGuard settings) is **not** in the image — restore it from a
@@ -60,7 +69,7 @@ First boot (`files/etc/uci-defaults/99-cubie-network`) configures:
 - **WAN `eth1`** — DHCP client. Plug it into the main Xiaomi router's LAN;
   it gets a `192.168.10.x` lease and the board is reachable from the
   Xiaomi network.
-- **LAN `br-lan` (`eth0`)** — `192.168.1.1/24` for direct access.
+- **LAN `br-lan` (`eth0`)** — `192.168.11.1/24` for direct access.
 - **SSH (22) and LuCI (80/443) allowed from the WAN side**, so the board
   can be managed from the Xiaomi network.
 
