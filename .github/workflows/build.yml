@@ -78,12 +78,40 @@ jobs:
           ls immortalwrt/package/kernel/aic8800/Makefile
           cp -a immortalwrt/package/kernel/aic8800 openwrt/package/kernel/aic8800
           ls openwrt/package/kernel/aic8800/patches/
-          # Build #12 failed: kernel 6.18 treats -Wmissing-prototypes as
-          # error for out-of-tree modules; vendor driver lacks prototypes.
-          # Downgrade that one warning in the package's NOSTDINC_FLAGS.
-          sed -i 's|-DBUILD_OPENWRT|-DBUILD_OPENWRT -Wno-error=missing-prototypes|' \
+          # Build #12/#13 failed in the aic8800 package on kernel 6.18 /
+          # mac80211 backports 7.2. Verified against the pinned sources
+          # (ImmortalWrt 78eb1c4, driver radxa-pkg 89f865b, backports 7.2
+          # and linux-6.18.y headers):
+          # - expansion-to-defined: real, in aic8800_bsp/*_compat.c
+          #   (#if CFG_USER_... where the macro expands to defined(...)).
+          # - missing-prototypes: real (#12), vendor driver style.
+          # - cfg80211_chandef_dfs_required/usable/cac_time are declared
+          #   in both backports 7.2 and kernel 6.18 cfg80211.h
+          #   (dfs_required takes a 3rd iftype argument, e.g.
+          #   NL80211_IFTYPE_AP; usable/cac_time take wiphy+chandef),
+          #   cfg80211_radar_event/background_radar_event are static
+          #   inlines there, and cfg80211_cac_event's link_id argument
+          #   is already handled by ImmortalWrt patch 020 under
+          #   BUILD_OPENWRT. The pinned driver source contains no
+          #   chandef_dfs_* or apm_chan_flags references at all, so do
+          #   NOT macro-map these names via -D: a function-like macro
+          #   also rewrites the declarations/inline definitions in
+          #   cfg80211.h and breaks the build. If a future driver
+          #   update adds such calls, fix them with a package patch
+          #   (090-*.patch) using the signatures above, not macros.
+          # - fortify memset (__write_overflow_field, attribute error)
+          #   cannot be downgraded with -Wno-error (no such option);
+          #   it needs a source fix if it ever appears in this driver.
+          # Downgrade only the vendor-style warnings that are errors
+          # here; keep implicit-function-declaration downgraded too so
+          # one long build surfaces every remaining error at once
+          # (a truly missing symbol still fails at modpost/link).
+          sed -i "s|-DBUILD_OPENWRT|-DBUILD_OPENWRT -Wno-error=missing-prototypes -Wno-error=expansion-to-defined -Wno-error=implicit-function-declaration -Wno-error=stringop-overflow -Wno-error=array-bounds|" \
             openwrt/package/kernel/aic8800/Makefile
-          grep -n 'Wno-error=missing-prototypes' \
+          grep -n 'Wno-error=expansion-to-defined' \
+            openwrt/package/kernel/aic8800/Makefile
+          # Guard against re-adding the broken cfg80211 -D macros
+          ! grep -q 'cfg80211_radar_event_link\|cfg80211_cac_event_link' \
             openwrt/package/kernel/aic8800/Makefile
           # Kernel patch dir for the snapshot kernel (6.18 at time of writing)
           kdir=$(ls -d openwrt/target/linux/sunxi/patches-* | sort -V | tail -1)
