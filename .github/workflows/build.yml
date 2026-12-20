@@ -106,10 +106,33 @@ jobs:
           # here; keep implicit-function-declaration downgraded too so
           # one long build surfaces every remaining error at once
           # (a truly missing symbol still fails at modpost/link).
-          sed -i "s|-DBUILD_OPENWRT|-DBUILD_OPENWRT -Wno-error=missing-prototypes -Wno-error=expansion-to-defined -Wno-error=implicit-function-declaration -Wno-error=stringop-overflow -Wno-error=array-bounds|" \
+          sed -i "s|-DBUILD_OPENWRT|-DBUILD_OPENWRT -D__NO_FORTIFY -Wno-error=missing-prototypes -Wno-error=expansion-to-defined -Wno-error=implicit-function-declaration -Wno-error=stringop-overflow -Wno-error=array-bounds|" \
             openwrt/package/kernel/aic8800/Makefile
           grep -n 'Wno-error=expansion-to-defined' \
             openwrt/package/kernel/aic8800/Makefile
+          grep -n '__NO_FORTIFY' openwrt/package/kernel/aic8800/Makefile
+          # Fortify memcpy/memset overflow in rwnx_rx_add_rtap_hdr
+          # (rwnx_rx.c): rtap points into skb headroom sized rtap_len,
+          # larger than sizeof(struct ieee80211_radiotap_header), so
+          # fortify's compile-time object-size check fires. __NO_FORTIFY
+          # above disables fortify wrappers for this package; this
+          # package patch is belt-and-braces, replacing that one
+          # memset with a byte loop fortify cannot flag.
+          mkdir -p openwrt/package/kernel/aic8800/patches
+          cat > openwrt/package/kernel/aic8800/patches/090-fix-fortify-rtap-memset.patch <<'PATCH'
+          --- a/src/SDIO/driver_fw/driver/aic8800/aic8800_fdrv/rwnx_rx.c
+          +++ b/src/SDIO/driver_fw/driver/aic8800/aic8800_fdrv/rwnx_rx.c
+          @@ -1169,7 +1169,7 @@ static void rwnx_rx_add_rtap_hdr(struct rwnx_hw *rwnx_hw,
+           	bool aggregation = false;
+           
+           	rtap = (struct ieee80211_radiotap_header *)skb_push(skb, rtap_len);
+          -	memset((u8 *) rtap, 0, rtap_len);
+          +	{ u8 *p = (u8 *)rtap; int i; for (i = 0; i < rtap_len; i++) p[i] = 0; }
+           
+           	rtap->it_version = 0;
+           	rtap->it_pad = 0;
+          PATCH
+          ls openwrt/package/kernel/aic8800/patches/090-fix-fortify-rtap-memset.patch
           # Guard against re-adding the broken cfg80211 -D macros
           ! grep -q 'cfg80211_radar_event_link\|cfg80211_cac_event_link' \
             openwrt/package/kernel/aic8800/Makefile
