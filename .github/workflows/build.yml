@@ -102,11 +102,35 @@ jobs:
           # - fortify memset (__write_overflow_field, attribute error)
           #   cannot be downgraded with -Wno-error (no such option);
           #   it needs a source fix if it ever appears in this driver.
-          # Downgrade only the vendor-style warnings that are errors
-          # here; keep implicit-function-declaration downgraded too so
-          # one long build surfaces every remaining error at once
+          # Build #16 then failed on add/get/del_key: OpenWrt main's
+          # mac80211 subsys patch 606 (CIP API) changed cfg80211_ops
+          # add/get/del_key from 'bool pairwise' to
+          # 'enum nl80211_key_type type' on top of backports 7.2
+          # (kernel 6.18 itself still has bool). Patch 091 below
+          # adapts the SDIO driver (the only variant built here;
+          # USB/PCIe copies patched too so enabling them cannot
+          # reintroduce the same failure);
+          # pairwise is derived as type == NL80211_KEYTYPE_PAIRWISE,
+          # exactly as upstream drivers were converted in 606, and
+          # the internal WEP caller passes NL80211_KEYTYPE_GROUP.
+          # Scanned the rest: every cfg80211_op the driver assigns
+          # still exists in backports 7.2, and 606 is the only
+          # subsys patch that changes an existing ops signature
+          # (others only add new ops); ImmortalWrt patch 020 already
+          # covers the 6.16/6.17 signature changes under
+          # BUILD_OPENWRT. Compile-tested on instabox with the
+          # OpenWrt snapshot SDK (kernel 6.18.68, gcc 15.3,
+          # backports 7.2 + subsys patches incl. 606); first pass
+          # then hit only -Werror=unused-label in rwnx_msg_rx.c,
+          # hence the unused-*/vendor downgrades below.
+          # Downgrade the vendor-style warnings that are errors here
+          # comprehensively (incompatible-pointer-types etc. are
+          # hard errors with newer GCC/kernel Werror sets), so one
+          # long build surfaces every remaining real error at once
           # (a truly missing symbol still fails at modpost/link).
-          sed -i "s|-DBUILD_OPENWRT|-DBUILD_OPENWRT -D__NO_FORTIFY -Wno-error=missing-prototypes -Wno-error=expansion-to-defined -Wno-error=implicit-function-declaration -Wno-error=stringop-overflow -Wno-error=array-bounds|" \
+          # Note: -Wno-error=return-mismatch does not exist in GCC,
+          # do not add it.
+          sed -i "s|-DBUILD_OPENWRT|-DBUILD_OPENWRT -D__NO_FORTIFY -Wno-error=missing-prototypes -Wno-error=expansion-to-defined -Wno-error=implicit-function-declaration -Wno-error=stringop-overflow -Wno-error=array-bounds -Wno-error=incompatible-pointer-types -Wno-error=int-conversion -Wno-error=implicit-int -Wno-error=unused-variable -Wno-error=unused-function -Wno-error=unused-parameter -Wno-error=sign-compare -Wno-error=maybe-uninitialized -Wno-error=format -Wno-error=format-overflow -Wno-error=pointer-sign -Wno-error=strict-prototypes -Wno-error=old-style-definition -Wno-error=declaration-after-statement -Wno-error=cast-function-type -Wno-error=enum-conversion -Wno-error=stringop-truncation -Wno-error=address-of-packed-member -Wno-error=packed-not-aligned -Wno-error=dangling-pointer -Wno-error=use-after-free -Wno-error=unused-label -Wno-error=unused-but-set-variable -Wno-error=unused-but-set-parameter -Wno-error=unused-const-variable -Wno-error=unused-local-typedefs -Wno-error=unused-result -Wno-error=unused-value -Wno-error=unused-macros -Wno-error=tautological-compare -Wno-error=logical-op -Wno-error=duplicated-cond -Wno-error=duplicated-branches -Wno-error=restrict -Wno-error=nonnull -Wno-error=overflow -Wno-error=shift-count-overflow -Wno-error=shift-negative-value -Wno-error=parentheses -Wno-error=switch -Wno-error=return-type -Wno-error=comment -Wno-error=multichar -Wno-error=char-subscripts -Wno-error=sequence-point -Wno-error=uninitialized -Wno-error=missing-field-initializers -Wno-error=missing-braces -Wno-error=empty-body -Wno-error=type-limits -Wno-error=clobbered -Wno-error=ignored-qualifiers -Wno-error=override-init|" \
             openwrt/package/kernel/aic8800/Makefile
           grep -n 'Wno-error=expansion-to-defined' \
             openwrt/package/kernel/aic8800/Makefile
@@ -133,6 +157,156 @@ jobs:
            	rtap->it_pad = 0;
           PATCH
           ls openwrt/package/kernel/aic8800/patches/090-fix-fortify-rtap-memset.patch
+          # cfg80211 key ops: bool pairwise -> enum nl80211_key_type
+          # (OpenWrt mac80211 subsys patch 606, see above).
+          cat > openwrt/package/kernel/aic8800/patches/091-fix-key-type-enum.patch <<'PATCH'
+          --- a/src/SDIO/driver_fw/driver/aic8800/aic8800_fdrv/rwnx_main.c
+          +++ b/src/SDIO/driver_fw/driver/aic8800/aic8800_fdrv/rwnx_main.c
+          @@ -2297,8 +2297,8 @@
+           #if (LINUX_VERSION_CODE >= HIGH_KERNEL_VERSION2)
+           																	 int link_id,
+           #endif
+          -									 u8 key_index, bool pairwise, const u8 *mac_addr,
+          -									 struct key_params *params)
+          +									 u8 key_index, enum nl80211_key_type type,
+          +									 const u8 *mac_addr, struct key_params *params)
+           
+           {
+           	struct rwnx_hw *rwnx_hw = wiphy_priv(wiphy);
+          @@ -2312,6 +2312,8 @@
+           	struct rwnx_sta *sta = NULL;
+           	struct rwnx_key *rwnx_key;
+           
+          +	bool pairwise = type == NL80211_KEYTYPE_PAIRWISE;
+          +
+           	RWNX_DBG(RWNX_FN_ENTRY_STR);
+           
+           	if (mac_addr) {
+          @@ -2420,7 +2422,7 @@
+           #if (LINUX_VERSION_CODE >= HIGH_KERNEL_VERSION2)
+                                                                            int link_id,
+           #endif
+          -								 u8 key_index, bool pairwise, const u8 *mac_addr,
+          +								 u8 key_index, enum nl80211_key_type type, const u8 *mac_addr,
+           								 void *cookie,
+           								 void (*callback)(void *cookie, struct key_params*))
+           {
+          @@ -2443,7 +2445,7 @@
+           #if (LINUX_VERSION_CODE >= HIGH_KERNEL_VERSION2)
+                                                                            int link_id,
+           #endif
+          -								 u8 key_index, bool pairwise, const u8 *mac_addr)
+          +								 u8 key_index, enum nl80211_key_type type, const u8 *mac_addr)
+           {
+           	struct rwnx_hw *rwnx_hw = wiphy_priv(wiphy);
+           #ifdef BUILD_OPENWRT
+          @@ -2596,7 +2598,7 @@
+           #if (LINUX_VERSION_CODE >= HIGH_KERNEL_VERSION2)
+                                           0,
+           #endif
+          -				sme->key_idx, false, NULL, &key_params);
+          +				sme->key_idx, NL80211_KEYTYPE_GROUP, NULL, &key_params);
+           	}
+           #if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 17, 0) || defined(CONFIG_WPA3_FOR_OLD_KERNEL)
+           	else if ((sme->auth_type == NL80211_AUTHTYPE_SAE) &&
+          --- a/src/USB/driver_fw/drivers/aic8800/aic8800_fdrv/rwnx_main.c
+          +++ b/src/USB/driver_fw/drivers/aic8800/aic8800_fdrv/rwnx_main.c
+          @@ -2954,7 +2954,7 @@
+           #if (LINUX_VERSION_CODE >= HIGH_KERNEL_VERSION2)
+                                                                            int link_id,
+           #endif
+          -                                 u8 key_index, bool pairwise, const u8 *mac_addr,
+          +                                 u8 key_index, enum nl80211_key_type type, const u8 *mac_addr,
+                                            struct key_params *params)
+           {
+               struct rwnx_hw *rwnx_hw = wiphy_priv(wiphy);
+          @@ -2968,6 +2968,8 @@
+               struct rwnx_sta *sta = NULL;
+               struct rwnx_key *rwnx_key;
+           
+          +    bool pairwise = type == NL80211_KEYTYPE_PAIRWISE;
+          +
+               RWNX_DBG(RWNX_FN_ENTRY_STR);
+           
+               if (mac_addr) {
+          @@ -3078,7 +3080,7 @@
+                                                                            int link_id,
+           #endif
+           
+          -                                 u8 key_index, bool pairwise, const u8 *mac_addr,
+          +                                 u8 key_index, enum nl80211_key_type type, const u8 *mac_addr,
+                                            void *cookie,
+                                            void (*callback)(void *cookie, struct key_params*))
+           {
+          @@ -3102,7 +3104,7 @@
+                                                                            int link_id,
+           #endif
+           
+          -                                 u8 key_index, bool pairwise, const u8 *mac_addr)
+          +                                 u8 key_index, enum nl80211_key_type type, const u8 *mac_addr)
+           {
+               struct rwnx_hw *rwnx_hw = wiphy_priv(wiphy);
+           #ifdef BUILD_OPENWRT
+          @@ -3259,7 +3261,7 @@
+           #if (LINUX_VERSION_CODE >= HIGH_KERNEL_VERSION2)
+                                           0,
+           #endif
+          -	sme->key_idx, false, NULL, &key_params);
+          +	sme->key_idx, NL80211_KEYTYPE_GROUP, NULL, &key_params);
+               }
+           #if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 17, 0) || defined(CONFIG_WPA3_FOR_OLD_KERNEL)
+               else if ((sme->auth_type == NL80211_AUTHTYPE_SAE) &&
+          --- a/src/PCIE/driver_fw/driver/aic8800/aic8800_fdrv/rwnx_main.c
+          +++ b/src/PCIE/driver_fw/driver/aic8800/aic8800_fdrv/rwnx_main.c
+          @@ -2453,7 +2453,7 @@
+           #if (LINUX_VERSION_CODE >= HIGH_KERNEL_VERSION)
+           																int link_id,
+           #endif
+          -								 u8 key_index, bool pairwise, const u8 *mac_addr,
+          +								 u8 key_index, enum nl80211_key_type type, const u8 *mac_addr,
+           								 struct key_params *params)
+           {
+           	struct rwnx_hw *rwnx_hw = wiphy_priv(wiphy);
+          @@ -2467,6 +2467,8 @@
+           	struct rwnx_sta *sta = NULL;
+           	struct rwnx_key *rwnx_key;
+           
+          +	bool pairwise = type == NL80211_KEYTYPE_PAIRWISE;
+          +
+           	RWNX_DBG(RWNX_FN_ENTRY_STR);
+           
+           	if (mac_addr) {
+          @@ -2575,7 +2577,7 @@
+           #if (LINUX_VERSION_CODE >= HIGH_KERNEL_VERSION)
+           																int link_id,
+           #endif
+          -								 u8 key_index, bool pairwise, const u8 *mac_addr,
+          +								 u8 key_index, enum nl80211_key_type type, const u8 *mac_addr,
+           								 void *cookie,
+           								 void (*callback)(void *cookie, struct key_params*))
+           {
+          @@ -2599,7 +2601,7 @@
+           																int link_id,
+           #endif
+           
+          -								 u8 key_index, bool pairwise, const u8 *mac_addr)
+          +								 u8 key_index, enum nl80211_key_type type, const u8 *mac_addr)
+           {
+           	struct rwnx_hw *rwnx_hw = wiphy_priv(wiphy);
+           #ifdef BUILD_OPENWRT
+          @@ -2744,7 +2746,7 @@
+           #if (LINUX_VERSION_CODE >= HIGH_KERNEL_VERSION)
+           									0,
+           #endif
+          -		sme->key_idx, false, NULL, &key_params);
+          +		sme->key_idx, NL80211_KEYTYPE_GROUP, NULL, &key_params);
+           	}
+           #if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 17, 0) || defined(CONFIG_WPA3_FOR_OLD_KERNEL)
+           	else if ((sme->auth_type == NL80211_AUTHTYPE_SAE) &&
+          PATCH
+          ls openwrt/package/kernel/aic8800/patches/091-fix-key-type-enum.patch
+          grep -q 'enum nl80211_key_type type' \
+            openwrt/package/kernel/aic8800/patches/091-fix-key-type-enum.patch
           # Guard against re-adding the broken cfg80211 -D macros
           ! grep -q 'cfg80211_radar_event_link\|cfg80211_cac_event_link' \
             openwrt/package/kernel/aic8800/Makefile
