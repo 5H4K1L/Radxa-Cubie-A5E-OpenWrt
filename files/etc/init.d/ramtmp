@@ -1,0 +1,16 @@
+#!/bin/sh /etc/rc.common
+# RAM tmpfs tuning for Cubie A5E (1GB): cap /tmp at 256MB and give
+# /var/log its own 64MB tmpfs, so logs/cache stay in RAM (SD-card life)
+# and cannot eat all memory. /var is a symlink to /tmp on OpenWrt.
+START=10
+STOP=90
+
+start() {
+	mount -o remount,size=256M /tmp 2>/dev/null
+	mkdir -p /tmp/log
+	mountpoint -q /tmp/log || mount -t tmpfs -o size=64M,mode=0755 tmpfs /tmp/log
+}
+
+stop() {
+	umount /tmp/log 2>/dev/null
+}
