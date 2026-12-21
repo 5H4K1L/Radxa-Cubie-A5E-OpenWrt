@@ -1,10 +1,10 @@
 # Default AdGuard Home config baked into the image so DNS works on the
 # very first boot -- no setup wizard. Plain upstream DNS only (encrypted
 # upstreams broke browsing on this network before). No admin user is
-# baked in: open http://192.168.11.1:3000 after flashing and set an
+# baked in: open http://192.168.11.1:1234 after flashing and set an
 # admin username/password right away.
 http:
-  address: 0.0.0.0:3000
+  address: 0.0.0.0:1234
   session_ttl: 720h
 users: []
 auth_attempts: 5
