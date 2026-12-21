@@ -249,7 +249,7 @@ jobs:
             echo "- Network: WAN eth1 DHCP client (Xiaomi LAN 192.168.10.x), LAN br-lan 192.168.11.1, SSH+LuCI allowed from WAN side"
             echo "- zram: 256MB compressed swap (kmod-zram + zram-swap, uci-defaults 95-zram-swap)"
             echo "- Wi-Fi: none (AIC8800 driver removed, wired-only build)"
-            echo "- Extras: vnstat2/nlbwmon bandwidth accounting, watchcat, dig/mtr/tmux/BBR; post-flash defaults baked in (SQM on, AdGuard DNS/dnsmasq 5353, DHCP gw/DNS, IPv6 RA off, LuCI AdGuard shortcut, RAM tmpfs)"
+            echo "- Extras: vnstat2/nlbwmon bandwidth accounting, watchcat, dig/mtr/tmux/BBR; post-flash defaults baked in (SQM on, AdGuard pre-configured DNS 53/dnsmasq 5353, DHCP gw/DNS + fallback, IPv6 RA off, LuCI AdGuard shortcut, RAM tmpfs)"
             ls -1
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -273,7 +273,7 @@ jobs:
           - zram compressed swap: 256MB (kmod-zram + zram-swap baked in, size set on first boot)
           - Wi-Fi: none in this build — AIC8800 driver/firmware/wpad removed (wired-only main router)
           - Extras baked in: vnstat2 + nlbwmon bandwidth accounting, watchcat auto-recovery, bind-dig/mtr/tmux, kmod-tcp-bbr
-          - Post-flash defaults baked in: SQM cake 83/84 enabled, dnsmasq on 5353 for AdGuard Home on 53 (AdGuard config/password still restored/set by owner), DHCP gateway/DNS options, IPv6 RA/DHCPv6 off, LuCI Services > AdGuard Home shortcut, RAM tmpfs tuning
+          - Post-flash defaults baked in: SQM cake 83/84 enabled, AdGuard Home pre-configured on 53 (plain upstream 1.1.1.1/8.8.8.8, no setup wizard; set admin user at :3000), dnsmasq on 5353, DHCP gateway/DNS with public fallback DNS, IPv6 RA/DHCPv6 off, LuCI Services > AdGuard Home shortcut, RAM tmpfs tuning
           - Flash the ext4 sdcard image to microSD (ext4 only, no squashfs/initramfs). Untested on hardware until boot test.
           EOF
           gh release create "$tag" out/* \
