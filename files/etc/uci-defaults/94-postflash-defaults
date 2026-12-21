@@ -1,19 +1,68 @@
 #!/bin/sh
-# Post-flash defaults baked in (owner request 2026-12-20, items 1/3/4/5;
-# no Wi-Fi driver in this build). No credentials/personal config here:
-# PPPoE, root password, Tailscale identity and the AdGuard Home
-# config/password are still restored/set by the owner after flashing.
-# NOTE: dnsmasq moves to 5353 expecting AdGuard Home on port 53; on a
-# completely fresh flash, restore the AdGuard config (or run its setup
-# wizard at :3000) before clients rely on this router for DNS.
+# Post-flash defaults baked in. No credentials/personal config here:
+# PPPoE, root password and Tailscale identity are still set by the
+# owner after flashing. AdGuard Home ships with a working default
+# config (files/etc/adguardhome/adguardhome.yaml, plain upstream
+# 1.1.1.1/8.8.8.8, DNS on 53) so a fresh flash has working DNS with
+# no setup wizard; the owner only adds an admin user at :3000.
 
 # --- AdGuard Home on 53, dnsmasq (DHCP + .lan) on 5353 ---
 uci -q set dhcp.@dnsmasq[0].port='5353'
-# DHCP clients get this router as gateway + DNS (AdGuard)
+# DHCP clients get this router as gateway + primary DNS (AdGuard),
+# with public fallback DNS so LAN / a second router still resolves
+# names if AdGuard is stopped or broken. Trade-off: some clients may
+# query the fallback directly and bypass filtering.
 uci -q delete dhcp.lan.dhcp_option
 uci -q add_list dhcp.lan.dhcp_option='3,192.168.11.1'
-uci -q add_list dhcp.lan.dhcp_option='6,192.168.11.1'
+uci -q add_list dhcp.lan.dhcp_option='6,192.168.11.1,1.1.1.1,8.8.8.8'
 uci -q commit dhcp
+
+# --- AdGuard Home: make sure the default config exists and the
+# service is enabled, even if the overlay file was lost (e.g. an old
+# backup restored over it). An existing config is never overwritten,
+# so the owner's filters/users survive sysupgrade. ---
+AGH_DIR=/etc/adguardhome
+AGH_YAML="$AGH_DIR/adguardhome.yaml"
+mkdir -p "$AGH_DIR"
+if [ ! -s "$AGH_YAML" ]; then
+	cat > "$AGH_YAML" <<'EOF'
+http:
+  address: 0.0.0.0:3000
+users: []
+dns:
+  bind_hosts:
+    - 0.0.0.0
+  port: 53
+  upstream_dns:
+    - 1.1.1.1
+    - 8.8.8.8
+    - '[/lan/]127.0.0.1:5353'
+  bootstrap_dns:
+    - 1.1.1.1
+    - 8.8.8.8
+  aaaa_disabled: true
+  local_ptr_upstreams:
+    - 127.0.0.1:5353
+filters:
+  - enabled: true
+    url: https://adguardteam.github.io/HostlistsRegistry/assets/filter_1.txt
+    name: AdGuard DNS filter
+    id: 1
+filtering:
+  protection_enabled: true
+  filtering_enabled: true
+schema_version: 29
+EOF
+fi
+# Point the package at the baked config (no-op if already correct)
+uci -q set adguardhome.config.config_file="$AGH_YAML"
+uci -q set adguardhome.config.work_dir='/var/lib/adguardhome'
+uci -q commit adguardhome
+# Service runs as the adguardhome user and rewrites its own yaml
+chown -R adguardhome:adguardhome "$AGH_DIR" 2>/dev/null
+chmod 700 "$AGH_DIR" 2>/dev/null
+chmod 600 "$AGH_YAML" 2>/dev/null
+[ -x /etc/init.d/adguardhome ] && /etc/init.d/adguardhome enable
 
 # --- No IPv6 WAN here: stop LAN RA/DHCPv6/NDP advertising a dead
 # IPv6 default route (broke Android connectivity validation) ---
