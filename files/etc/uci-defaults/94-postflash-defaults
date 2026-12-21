@@ -4,7 +4,7 @@
 # owner after flashing. AdGuard Home ships with a working default
 # config (files/etc/adguardhome/adguardhome.yaml, plain upstream
 # 1.1.1.1/8.8.8.8, DNS on 53) so a fresh flash has working DNS with
-# no setup wizard; the owner only adds an admin user at :3000.
+# no setup wizard; the owner only adds an admin user at :1234.
 
 # --- AdGuard Home on 53, dnsmasq (DHCP + .lan) on 5353 ---
 uci -q set dhcp.@dnsmasq[0].port='5353'
@@ -27,7 +27,7 @@ mkdir -p "$AGH_DIR"
 if [ ! -s "$AGH_YAML" ]; then
 	cat > "$AGH_YAML" <<'EOF'
 http:
-  address: 0.0.0.0:3000
+  address: 0.0.0.0:1234
 users: []
 dns:
   bind_hosts:
