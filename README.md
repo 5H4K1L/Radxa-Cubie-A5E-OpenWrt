@@ -51,25 +51,52 @@ restore your config backup, and it is ready. No post-flash package hunting.
 |---|---|
 | SoC | Allwinner A527, octa-core Cortex-A55 |
 | RAM | **1 GB** (custom DRAM timing, see below) |
-| Storage | microSD — ext4 image, 512 MB rootfs (resizable) |
+| Storage | microSD — ext4 + squashfs images, 512 MB rootfs partition |
 | Ethernet | 2 × Gigabit (`eth0` LAN, `eth1` WAN) |
 | Wi-Fi | **Not included** in the latest build — wired-only by design |
 
 > Official OpenWrt **stable** does not ship this board yet; these builds
 > track official **SNAPSHOT** (main), which does.
 
-## Download & flash
+## Download, flash & update
 
-1. Grab `openwrt-sunxi-cortexa53-radxa_cubie-a5e-ext4-sdcard.img.gz`
-   from the [**latest release**](https://github.com/5H4K1L/Radxa-Cubie-A5E-OpenWrt/releases/latest)
+Two images are built (sunxi has no separate `*-sysupgrade` file — the
+sdcard image itself is what sysupgrade flashes):
+
+| Image | Use |
+|---|---|
+| `openwrt-sunxi-cortexa53-radxa_cubie-a5e-ext4-sdcard.img.gz` | **First install / recovery** — write to microSD |
+| `openwrt-sunxi-cortexa53-radxa_cubie-a5e-squashfs-sdcard.img.gz` | **Update** — LuCI *System → Backup / Flash Firmware*, keep settings |
+
+**First install**
+
+1. Grab the ext4 image from the
+   [**latest release**](https://github.com/5H4K1L/Radxa-Cubie-A5E-OpenWrt/releases/latest)
    and verify it against `sha256sums.txt`.
 2. Write it to a microSD card (e.g. with balenaEtcher, Rufus or `dd`).
 3. Boot the board, then restore your config backup — personal settings
    (PPPoE credentials, root password, Tailscale identity, tunnel token) are **never** baked into the image.
-4. Optional: resize the rootfs partition to fill the card
+4. Optional on ext4: resize the rootfs partition to fill the card
    (`parted` + `resize2fs` are included).
 
-Only the **ext4 sdcard** image is built — no squashfs/initramfs variants.
+**Updating (sysupgrade)**
+
+Once running, update without removing the SD card: download the
+**squashfs** image from a newer release and flash it in LuCI
+*System → Backup / Flash Firmware* with **Keep settings** checked
+(or `sysupgrade <image>` over SSH). Settings survive; packages you
+installed yourself afterwards do not — everything in the table above
+is baked in, so normally nothing needs reinstalling.
+
+**Switching from ext4 to squashfs (one time)**
+
+Back up your config first (LuCI *System → Backup / Flash Firmware →
+Generate archive*). Then either write the squashfs image to the SD
+card once and restore the backup, or sysupgrade to it with
+Keep settings. After that one switch, every update is a plain
+sysupgrade. Squashfs also gives you a working factory reset; the
+512 MB rootfs partition holds the system plus a writable overlay,
+so no rootfs resizing is needed.
 
 ## Network defaults
 
@@ -159,7 +186,7 @@ trigger it manually from the *Actions* tab:
 
 | Workflow | What it does |
 |---|---|
-| [`build.yml`](.github/workflows/build.yml) | Clones official OpenWrt SNAPSHOT, injects the DRAM timing, applies [`configs/cubie-a5e.config`](configs/cubie-a5e.config) and the [`files/`](files) overlay, builds the ext4 image and publishes a release |
+| [`build.yml`](.github/workflows/build.yml) | Clones official OpenWrt SNAPSHOT, injects the DRAM timing, applies [`configs/cubie-a5e.config`](configs/cubie-a5e.config) and the [`files/`](files) overlay, builds the ext4 + squashfs images and publishes a release |
 | [`uboot.yml`](.github/workflows/uboot.yml) | Builds TF-A (BL31) + standalone U-Boot with the 1 GB timing, verifies the TPR values, uploads `u-boot-sunxi-with-spl.bin` |
 
 ```text
